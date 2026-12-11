@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Radio</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <section id="player">
+    <button id="play" aria-label="Play"></button>
+    <div id="info">
+      <div id="station-name">Radio</div>
+      <div id="song">Pick a station</div>
+      <div id="state"></div>
+    </div>
+    <button id="live" hidden>LIVE</button>
+    <button id="prev" class="skip" aria-label="Previous station">⏮</button>
+    <button id="next" class="skip" aria-label="Next station">⏭</button>
+  </section>
+  <section id="stations"></section>
+  <audio id="audio" preload="none"></audio>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "stations": [
+    {"id": "nightride",   "name": "Nightride FM",   "genre": "Synthwave · Retrowave · Outrun", "color": "#e040fb", "url": "https://stream.nightride.fm/nightride.mp3"},
+    {"id": "chillsynth",  "name": "Chillsynth FM",  "genre": "Chillsynth · Chillwave",         "color": "#26c6da", "url": "https://stream.nightride.fm/chillsynth.mp3"},
+    {"id": "datawave",    "name": "Datawave FM",    "genre": "Chillwave · Glitch · IDM",       "color": "#66bb6a", "url": "https://stream.nightride.fm/datawave.mp3"},
+    {"id": "spacesynth",  "name": "Spacesynth FM",  "genre": "Spacesynth · Italo",             "color": "#5c6bc0", "url": "https://stream.nightride.fm/spacesynth.mp3"},
+    {"id": "darksynth",   "name": "Darksynth",      "genre": "Darksynth · Cyberpunk",          "color": "#ef5350", "url": "https://stream.nightride.fm/darksynth.mp3"},
+    {"id": "horrorsynth", "name": "Horrorsynth",    "genre": "Horror synth · Darkwave",        "color": "#8d6e63", "url": "https://stream.nightride.fm/horrorsynth.mp3"},
+    {"id": "ebsm",        "name": "EBSM",           "genre": "Industrial · EBM",               "color": "#ffa726", "url": "https://stream.nightride.fm/ebsm.mp3"}
+  ]
+}

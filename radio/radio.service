@@ -1,0 +1,17 @@
+[Unit]
+Description=Internet radio relay and page for HUDIY
+After=network.target
+
+[Service]
+Type=simple
+User=dan
+Group=dan
+WorkingDirectory=/home/dan/git/taco_hu/radio
+ExecStart=/usr/bin/python3 -I /home/dan/git/taco_hu/radio/server.py
+Nice=5
+Restart=on-failure
+RestartSec=3s
+SyslogIdentifier=radio
+
+[Install]
+WantedBy=multi-user.target
