@@ -5,7 +5,8 @@ This is the monolithic thing that checks gpio buttons, monitors acc line
 * turns amp on/off with acc line
 * sends hudiy actions for play/pause, volume up/down etc...
 * Turns the screen off when the car's acc line is off
-* Shuts the system down a while after the car is turned off
+* Suspends the system (suspend to RAM) a few minutes after the car is turned off;
+  the dash power button or an RTC alarm wakes it again in about a second
 * Sets wake timers so the system will wake up at certain times
   (like before morning commute, and before evening commute)
   to be ready to go when you get in the car.
@@ -51,8 +52,11 @@ BUTTON_PRESSED = False  # Tracker that lets us activate display for period of ti
 BUTTON_TIMEOUT = 60*5  # five minutes
 #BUTTON_TIMEOUT = 30  # five minutes
 
-SHUTDOWN_TIMEOUT = 60*60 # 1 hour after acc off to shutdown system
-#SHUTDOWN_TIMEOUT = 45 # 15 minutes after acc off to shutdown system
+SLEEP_TIMEOUT = 5*60  # suspend this long after ACC off (and the last button press)
+# After an RTC alarm wake (commute times below) stay up this long, so it's
+# already running when you get in and turn the key.
+RTC_WAKE_STAY = 60*60
+SUSPEND_STATS = '/sys/power/suspend_stats'
 
 WAKE_TIMES = [  # 'H:MM' local times for rtc wake alarms
     '8:00',  # Morning commute
@@ -170,6 +174,45 @@ def set_next_rtc_wake_timer():
     return when
 
 
+def read_int(path):
+    with open(path, encoding='utf-8') as f:
+        return int(f.read().strip())
+
+
+def go_to_sleep(client):
+    '''Suspend to RAM until the dash power button or the RTC alarm wakes us.
+    Returns 'alarm' or 'button' (what woke us), or None if suspend failed.'''
+    # Never leave the amp powered while asleep, whatever state we got here in.
+    AMP.off()
+    trigger_action(client, 'now_playing_pause')
+    display_power(on=False)
+    when = set_next_rtc_wake_timer()
+    try:
+        ok_before = read_int(f'{SUSPEND_STATS}/success')
+        fail_before = read_int(f'{SUSPEND_STATS}/fail')
+        LOG.info("Suspending")
+        sp.run(['sudo', 'systemctl', 'suspend'], check=True, timeout=30)
+        # systemctl returns as soon as the suspend is queued; we are frozen
+        # during it and carry on here after resume. Wait for the count to move.
+        for _ in range(120):
+            if read_int(f'{SUSPEND_STATS}/success') > ok_before:
+                break
+            if read_int(f'{SUSPEND_STATS}/fail') > fail_before:
+                LOG.error("Suspend failed (kernel suspend_stats)")
+                return None
+            time.sleep(0.5)
+        else:
+            LOG.error("Suspend didn't happen within a minute")
+            return None
+    except Exception as e:
+        LOG.exception(f"Suspend failed: {e}")
+        return None
+    now = datetime.datetime.now().astimezone()
+    # The alarm went off if we woke at (or after) its time; otherwise it was
+    # the power button.
+    reason = 'alarm' if when is not None and now >= when - datetime.timedelta(seconds=60) else 'button'
+    LOG.info(f"Woke from suspend ({reason})")
+    return reason
 
 
 def sun_times(date, lat, lon):
@@ -355,6 +398,7 @@ def main():
     button_timer = 0  # in seconds; startup is not a button press
     acc_last_state = ACC.is_active
     acc_timer = time.time()  # in seconds
+    stay_awake = SLEEP_TIMEOUT  # ACC off this long (and no buttons) -> suspend
     last_day = None  # sun state last applied
     last_sun_check = time.time()
     while True:
@@ -369,6 +413,7 @@ def main():
             LOG.info("ACC state changed, clearing button timer")
             button_timer = 0  # reset timer on acc change
             acc_timer = time.time()
+            stay_awake = SLEEP_TIMEOUT
         acc_last_state = ACC.is_active
 
         # Check button timeout to turn stuff on if 
@@ -379,18 +424,29 @@ def main():
                 AMP.on()
                 last_day = apply_day_night(client)
         
-        # Check shutdown timeout
+        # Check sleep timeout. The amp is already off here (ACC off branch
+        # below runs first); go_to_sleep() switches it off again regardless.
         elif ( not ACC.is_active and not AMP.value
-                and (time.time() - acc_timer) > SHUTDOWN_TIMEOUT
-                and (time.time() - button_timer) > SHUTDOWN_TIMEOUT ):
-            LOG.info("ACC off for too long, shutting down system")
-            client.disconnect()
-            set_next_rtc_wake_timer()
-            # LOG.debug(f"Buttom_timer: {button_timer}, acc_timer: {acc_timer}, now: {time.time()}")
-            # sp.Popen(['sudo', 'shutdown', '-h', 'now'])
-            sp.Popen(['sudo', 'halt'])
-            time.sleep(10)
-            break
+                and (time.time() - acc_timer) > stay_awake
+                and (time.time() - button_timer) > stay_awake ):
+            LOG.info(f"ACC off for {stay_awake // 60} min, going to sleep")
+            wake = go_to_sleep(client)
+            if wake is None:
+                # Suspend not available (e.g. firmware/kernel change): halt as before.
+                LOG.error("Halting instead")
+                client.disconnect()
+                sp.Popen(['sudo', 'halt'])
+                time.sleep(10)
+                break
+            acc_timer = time.time()
+            if wake == 'button':
+                # The press happened while we were asleep, so gpiozero never
+                # saw it: treat it as one (screen on for BUTTON_TIMEOUT).
+                BUTTON_PRESSED = True
+                stay_awake = SLEEP_TIMEOUT
+            else:
+                stay_awake = RTC_WAKE_STAY  # stay dark but ready for a while
+            continue
 
         # Check ACC status and do stuff!
         elif not ACC.is_active:
@@ -398,8 +454,11 @@ def main():
                 LOG.info("ACC off, turning amp off")
                 AMP.off()
 
-                # Send audio stop action to hudiy
-                trigger_action(client, 'now_playing_stop')
+                # Pause whatever is playing. 'now_playing_stop' doesn't reach
+                # web apps (the radio kept playing into the dead amp and used
+                # up its time-shift buffer); pause does, and also resumes
+                # where it left off.
+                trigger_action(client, 'now_playing_pause')
 
                 display_power(on=False)
     
